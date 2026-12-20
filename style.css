@@ -242,3 +242,5 @@ button,select,input[type=color]{touch-action:manipulation}
 @media(max-width:760px){
   #editor,#editor.full-designer,#editor.template-editor{position:fixed;top:calc(var(--visible-top,0px) + 6px);bottom:auto;left:0;right:0;margin:0 auto}
 }
+
+.shape-menu{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;margin-top:12px}.shape-menu label{font-weight:600;font-size:14px}.shape-menu select{width:100%;min-width:0;min-height:42px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#24334c;padding:8px;font-size:16px}.shape-menu small{grid-column:1/-1;color:#64748b;font-size:12px;line-height:1.4}.shape-menu optgroup{font-weight:700}.shape-menu option{font-weight:400}
