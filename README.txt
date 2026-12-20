@@ -83,6 +83,21 @@ CHARTS — LIVE CHART DESIGN
   commits the result. Pie/doughnut values must be nonnegative with a positive
   total. Charts support up to 20 category/value pairs.
 
+PHONE, TABLET, AND SMALL WINDOWS
+- Tools opens a scrollable panel on small screens. Select a tool to return
+  to the board; Format reveals text colors, highlighting, fonts and styles.
+- Use one finger to draw, select or move objects, and two fingers to pinch
+  zoom or slide the view. Fit returns to the complete board. The board
+  dimensions, positions and exported images are unchanged by screen size.
+- Tap twice on selected text or a table cell to type. The view zooms for
+  small text, without changing the actual text size in the saved board.
+  Use the Cell arrows to move while typing on a phone.
+- On-screen Copy and Paste buttons support all object types, including images,
+  drawings, tables, charts and text. Keyboard shortcuts still work on physical
+  keyboards. The larger handles work with touch.
+- Table and chart designers scroll within the dialog, with Apply and Cancel
+  accessible at the bottom. The table preview stays visible on portrait phones.
+
 MULTIPLE WHITEBOARD PAGES
 - New board adds a blank page immediately after the current page; the current
   page is preserved. New pages inherit the current page background.
