@@ -18,7 +18,7 @@ function status(t){$('status').textContent=t}
 // A project consists of independent board pages. Each page retains its own
 // model, title, backdrop and in-session undo/redo history.
 let pageEntries=[],activePage=0,pageMenuSignature='';
-const createPageEntry=board=>({board,undo:[],redo:[]});
+const createPageEntry=board=>({board:cleanEmptyListsInBoard(board),undo:[],redo:[]});
 function syncPageEntry(){
   const current=pageEntries[activePage];if(current){current.board=state;current.undo=undoStack;current.redo=redoStack;}
 }
@@ -108,7 +108,7 @@ function restore(s){finishText();state=s;syncPageEntry();selected=null;$('boardT
 function undo(){finishText();if(!undoStack.length)return;redoStack.push(clone(state));restore(undoStack.pop());}
 function redo(){finishText();if(!redoStack.length)return;undoStack.push(clone(state));restore(redoStack.pop());}
 function getSelected(){return state.items.find(o=>o.id===selected);}
-function updateButtons(){const o=getSelected();updateLayerToolbar(o);refreshFill();$('copyItem').disabled=!o;$('pasteItem').disabled=!objectClipboard;$('mobileCellNav').hidden=!cellEdit;const canMark=!!(o?.type==='text'&&o.text||cellEdit&&cellEdit.item.rows[cellEdit.r]?.[cellEdit.c]);$('markText').disabled=!canMark;$('unmarkText').disabled=!canMark;$('tableDesign').hidden=o?.type!=='table';$('copyTableBtn').hidden=o?.type!=='table';$('pasteTableBtn').disabled=!tableClipboard;$('chartDesign').hidden=o?.type!=='chart';$('undo').disabled=!undoStack.length;$('redo').disabled=!redoStack.length;for(const k of ['front','back','duplicate','delete'])$(k).disabled=!o;$('editSelected').textContent=textEdit||cellEdit?'Done typing':o?.type==='table'?'Edit cells':'Edit selected';$('editSelected').disabled=!o||!['text','table','chart'].includes(o.type);}
+function updateButtons(){const o=getSelected();refreshListButtons();updateLayerToolbar(o);refreshFill();$('copyItem').disabled=!o;$('pasteItem').disabled=!objectClipboard;$('mobileCellNav').hidden=!cellEdit;const canMark=!!(o?.type==='text'&&o.text||cellEdit&&cellEdit.item.rows[cellEdit.r]?.[cellEdit.c]);$('markText').disabled=!canMark;$('unmarkText').disabled=!canMark;$('tableDesign').hidden=o?.type!=='table';$('copyTableBtn').hidden=o?.type!=='table';$('pasteTableBtn').disabled=!tableClipboard;$('chartDesign').hidden=o?.type!=='chart';$('undo').disabled=!undoStack.length;$('redo').disabled=!redoStack.length;for(const k of ['front','back','duplicate','delete'])$(k).disabled=!o;$('editSelected').textContent=textEdit||cellEdit?'Done typing':o?.type==='table'?'Edit cells':'Edit selected';$('editSelected').disabled=!o||!['text','table','chart'].includes(o.type);}
 function imageFor(src){if(!images.has(src)){const img=new Image();img.onload=()=>render();img.onerror=()=>status('Could not load an image');images.set(src,img);img.src=src;}return images.get(src);}
 function ready(img){return img&&img.complete&&img.naturalWidth;}
 function background(c,board=state){const b=board.bg;c.fillStyle=b.type==='dark'?'#263744':b.type==='color'?b.color:'#fff';c.fillRect(0,0,W,H);if(b.type==='frame'||b.type==='image'){const img=imageFor(b.type==='frame'?DEFAULT_BACKGROUND:b.src);if(ready(img))c.drawImage(img,0,0,W,H);}else if(['grid','dots','ruled'].includes(b.type)){c.strokeStyle='#dce4ee';c.fillStyle='#b9c9da';c.lineWidth=1;for(let x=28;x<W;x+=28){if(b.type==='grid'){c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();}if(b.type==='dots')for(let y=28;y<H;y+=28){c.beginPath();c.arc(x,y,1.8,0,Math.PI*2);c.fill();}}if(b.type!=='dots')for(let y=28;y<H;y+=28){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}}}
@@ -157,11 +157,12 @@ function setMarkRange(marks,n,start,end,color){
   if(color&&end>start)updated.push({start,end,color});
   return mergeMarks(updated,n);
 }
-function remapMarks(marks,oldText,newText){
+function remapMarks(marks,oldText,newText,exact){
   if(oldText===newText)return safeMarks(marks,newText.length);
   let start=0;while(start<oldText.length&&start<newText.length&&oldText[start]===newText[start])start++;
   let oldEnd=oldText.length,newEnd=newText.length;
   while(oldEnd>start&&newEnd>start&&oldText[oldEnd-1]===newText[newEnd-1]){oldEnd--;newEnd--;}
+  if(exact){({start,oldEnd,newEnd}=exact);}
   const delta=newEnd-oldEnd,updated=[],old=safeMarks(marks,oldText.length);
   for(const m of old){
     if(m.end<=start){updated.push(m);continue;}
@@ -173,8 +174,46 @@ function remapMarks(marks,oldText,newText){
   }
   return mergeMarks(updated,newText.length);
 }
+// Foreground color ranges are independent of highlight/background ranges.
+function colorAt(ranges,index,base){return ranges.find(m=>m.start<=index&&index<m.end)?.color||base;}
+function effectiveTextColors(value,ranges,base){
+  const text=String(value??'');let colors=safeMarks(ranges,text.length);
+  if(!colors.length)return colors;
+  // A list marker follows the first visible character in its own item, not
+  // the text box's default color or any other item.
+  for(const row of listRows(text)){
+    if(!row.marker)continue;
+    const start=row.start+row.indent.length,body=start+row.marker.length;
+    const rest=text.slice(body,row.start+row.text.length),first=rest.search(/\S/);
+    if(first<0)continue;
+    const color=colorAt(colors,body+first,base);
+    colors=setMarkRange(colors,text.length,start,body,color===base?null:color);
+  }
+  return colors;
+}
+function colorRuns(text,offset,ranges,base){
+  const end=offset+text.length,points=new Set([offset,end]);
+  for(const m of ranges){if(m.end>offset&&m.start<end){points.add(Math.max(offset,m.start));points.add(Math.min(end,m.end));}}
+  const sorted=[...points].sort((a,b)=>a-b),runs=[];
+  for(let i=0;i<sorted.length-1;i++){
+    const a=sorted[i],b=sorted[i+1],color=colorAt(ranges,a,base),last=runs.at(-1);
+    if(last&&last.color===color)last.end=b-offset;
+    else runs.push({start:a-offset,end:b-offset,color});
+  }
+  return runs.map(r=>({...r,text:text.slice(r.start,r.end)}));
+}
+function drawColorLine(c,text,offset,left,y,ranges,base,size,underline,strike,maxWidth=Infinity){
+  const width=c.measureText(text).width,ratio=width?Math.min(1,maxWidth/width):1;
+  c.save();c.translate(left,y);c.scale(ratio,1);c.textAlign='left';
+  for(const run of colorRuns(text,offset,ranges,base)){
+    const x=c.measureText(text.slice(0,run.start)).width,x2=c.measureText(text.slice(0,run.end)).width;
+    c.fillStyle=run.color;c.fillText(run.text,x,0);c.strokeStyle=run.color;c.lineWidth=Math.max(.7,size/20);
+    for(const dy of [underline?size*1.03:null,strike?size*.55:null])if(dy!==null){c.beginPath();c.moveTo(x,dy);c.lineTo(x2,dy);c.stroke();}
+  }
+  c.restore();
+}
 function textObject(c,o,highlightsOnly=false){
-  c.font=font(o);c.textBaseline='top';const lh=o.size*1.23,lines=textLines(c,o.text,Math.max(8,o.w-12)),marks=safeMarks(o.marks,String(o.text??'').length);
+  c.font=font(o);c.textBaseline='top';const lh=o.size*1.23,lines=textLines(c,o.text,Math.max(8,o.w-12)),marks=safeMarks(o.marks,String(o.text??'').length),colors=effectiveTextColors(o.text,o.textColors,o.color);
   const align=o.align||'left',x=align==='center'?o.w/2:align==='right'?o.w-6:6;
   c.save();c.beginPath();c.rect(0,0,o.w,o.h);c.clip();
   lines.forEach((line,i)=>{
@@ -184,9 +223,7 @@ function textObject(c,o,highlightsOnly=false){
       c.fillStyle=m.color;c.fillRect(px,y,Math.max(1,px2-px),lh);
     }
     if(highlightsOnly)return;
-    c.fillStyle=o.color;c.textAlign=align;c.fillText(line.text,x,y);
-    c.lineWidth=Math.max(1,o.size/20);c.strokeStyle=o.color;
-    for(const dy of [o.underline?o.size*1.03:null,o.strike?o.size*.55:null])if(dy!==null){c.beginPath();c.moveTo(left,y+dy);c.lineTo(left+tw,y+dy);c.stroke();}
+    drawColorLine(c,line.text,line.start,left,y,colors,o.color,o.size,o.underline,o.strike);
   });c.restore();
 }
 function colorContrast(hex){const n=parseInt(String(hex).replace('#',''),16);return ((n>>16)*299+((n>>8)&255)*587+(n&255)*114)/1000>155?'#24334c':'#ffffff';}
@@ -216,7 +253,7 @@ function cellAppearance(o,r,c){
   const {nr,nc}=tableDims(o),s=getCellStyle(o,r,c),emph=(o.hasHeader!==false&&r===0)||(o.totalRow&&r===nr-1)||(o.firstColumn&&c===0)||(o.lastColumn&&c===nc-1);
   const bandRows=o.bandedRows??(o.tableStyle==='striped'),band=(bandRows&&r%2===0)||(o.bandedCols&&c%2===1);
   const fill=s.fill|| (emph?(o.headerColor||'#087d82'):band?(o.bandColor||'#edf4f7'):(o.bodyColor||'#ffffff'));
-  return {fill,color:s.color||(emph?colorContrast(fill):o.color||'#24334c'),font:s.font||o.font||'Arial',size:s.size||o.size||22,bold:s.bold??(emph||!!o.bold),italic:s.italic??!!o.italic,underline:s.underline??!!o.underline,strike:s.strike??!!o.strike,align:s.align||o.align||'left',valign:s.valign||o.valign||'middle',marks:s.marks||[]};
+  return {fill,color:s.color||(emph?colorContrast(fill):o.color||'#24334c'),font:s.font||o.font||'Arial',size:s.size||o.size||22,bold:s.bold??(emph||!!o.bold),italic:s.italic??!!o.italic,underline:s.underline??!!o.underline,strike:s.strike??!!o.strike,align:s.align||o.align||'left',valign:s.valign||o.valign||'middle',marks:s.marks||[],textColors:s.textColors||[]};
 }
 function cellLayout(c,o,r,k){
   const {nr,nc}=tableDims(o),w=o.w/nc,h=o.h/nr,a=cellAppearance(o,r,k),value=o.rows[r]?.[k]??'';
@@ -243,17 +280,16 @@ function drawTableEdge(c,e,x1,y1,x2,y2){
 function tableObject(c,o,editing=null){
   const {nr,nc}=tableDims(o),cw=o.w/nc,rh=o.h/nr;c.save();c.beginPath();c.rect(0,0,o.w,o.h);c.clip();
   for(let r=0;r<nr;r++)for(let k=0;k<nc;k++){
-    const a=cellLayout(c,o,r,k),x=a.x,y=a.y;
+    const a=cellLayout(c,o,r,k),x=a.x,y=a.y,colors=effectiveTextColors(a.value,a.textColors,a.color);
     c.fillStyle=a.fill;c.fillRect(x,y,cw,rh);c.save();c.beginPath();c.rect(x+2,y+2,Math.max(0,cw-4),Math.max(0,rh-4));c.clip();
     c.font=font(a,a.size);c.textBaseline='top';c.textAlign=a.align;const tx=a.align==='center'?x+cw/2:a.align==='right'?x+cw-7:x+7;
     for(let i=0;i<a.count;i++){
       let line=a.lines[i],text=line.text;
       if(i===a.count-1&&a.count<a.lines.length){while(text.length&&c.measureText(text+'…').width>cw-14)text=text.slice(0,-1);text+='…';}
-      const yy=y+a.ty+i*a.lh,tw=c.measureText(text).width,left=a.align==='center'?tx-tw/2:a.align==='right'?tx-tw:tx;
+      const yy=y+a.ty+i*a.lh,tw=Math.min(c.measureText(text).width,Math.max(1,cw-14)),left=a.align==='center'?tx-tw/2:a.align==='right'?tx-tw:tx;
       for(const m of safeMarks(a.marks,a.value.length)){const start=Math.max(m.start,line.start),end=Math.min(m.end,line.start+text.length,line.end);if(start<end){const px=left+c.measureText(line.text.slice(0,start-line.start)).width,px2=left+c.measureText(line.text.slice(0,end-line.start)).width;c.fillStyle=m.color;c.fillRect(px,yy,Math.max(1,px2-px),a.lh);}}
       if(editing&&editing.r===r&&editing.c===k)continue;
-      c.fillStyle=a.color;c.fillText(text,tx,yy,Math.max(1,cw-14));c.strokeStyle=a.color;c.lineWidth=Math.max(.7,a.size/20);
-      for(const d of [a.underline?a.size*1.02:null,a.strike?a.size*.55:null])if(d!==null){c.beginPath();c.moveTo(left,yy+d);c.lineTo(left+tw,yy+d);c.stroke();}
+      drawColorLine(c,text,line.start,left,yy,colors,a.color,a.size,a.underline,a.strike,Math.max(1,cw-14));
     }
     c.restore();
   }
@@ -482,14 +518,37 @@ function refreshStyle(){refreshFill();for(const k of ['color','highColor','strok
 function changeFill(k,v){style[k]=v;const o=getSelected();if(o&&canFill(o.type)){snapshot();o[k]=v;if(k==='fillEnabled'&&v)o.fillColor=style.fillColor;changed();}refreshFill();}
 
 for(const event of ['input','change'])$('fillColor').addEventListener(event,()=>{style.fillColor=$('fillColor').value;});
+function editForegroundColor(v){
+  const target=listTarget();if(!target?.area)return false;
+  const {o,cell,area,value}=target,editing=cell?cellEdit:textEdit;
+  let [start,end]=editing.colorRange||target.range;editing.colorRange=null;
+  start=clamp(start,0,value.length);end=clamp(end,start,value.length);
+  const base=cell?cellAppearance(o,cell.r,cell.c).color:o.color;
+  if(start===end){editing.typingColor=v;}
+  else{
+    editing.typingColor=null;
+    // Keep the base color unchanged; selected words get their own override.
+    const ranges=setMarkRange(target.textColors,value.length,start,end,v===base?null:v);
+    if(cell){cellSnapshot();setCellStyle(o,cell.r,cell.c,{textColors:ranges});}
+    else{snapshotTextEdit();o.textColors=ranges;}
+  }
+  style.color=v;
+  if(cell)syncCellEditor();else syncInlineText();
+  changed();refreshStyle();
+  area.focus({preventScroll:true});area.setSelectionRange(start,end);
+  if(cell)rememberCellRange();else rememberTextSelection();
+  return true;
+}
 function styleChange(k,v){
+  if(k==='color'&&editForegroundColor(v))return;
   style[k]=v;const o=getSelected(),editing=textEdit?.item===o;if(cellEdit&&cellEdit.item===o&&['font','size','color','bold','italic','underline','strike','align'].includes(k)){cellSnapshot();setCellStyle(o,cellEdit.r,cellEdit.c,{[k]:v});syncCellEditor();changed();refreshStyle();return;}
   if(o?.type==='highlight'&&k==='highColor'){snapshot();o.color=v;changed();refreshStyle();return;}
-  if(o&&(k in o||(o.type==='table'&&['font','align','bold','italic','underline','strike'].includes(k)))){if(editing)snapshotTextEdit();else snapshot();o[k]=v;if(o.type==='text'&&['font','size','bold','italic'].includes(k))fitTextHeight(o);if(editing)syncInlineText();changed();}
+  if(o&&(k in o||(o.type==='table'&&['font','align','bold','italic','underline','strike'].includes(k)))){if(editing)snapshotTextEdit();else snapshot();o[k]=v;if(k==='color'&&o.type==='text')o.textColors=[];if(o.type==='text'&&['font','size','bold','italic'].includes(k))fitTextHeight(o);if(editing)syncInlineText();changed();}
   refreshStyle();
 }
 for(const k of ['color','highColor','font','size','stroke','align'])$(k).addEventListener('change',()=>styleChange(k,k==='size'||k==='stroke'?Math.min(k==='size'?160:40,Math.max(k==='size'?10:1,Number($(k).value)||style[k])):$(k).value));
 $('stroke').addEventListener('input',()=>{$('strokeValue').value=$('stroke').value;});
+$('applyTextColor').onclick=()=>styleChange('color',$('color').value);
 for(const k of ['bold','italic','underline','strike'])$(k).onclick=()=>styleChange(k,!style[k]);
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 $('shapePicker').addEventListener('change',()=>{setTool($('shapePicker').value||'select');if(compactScreen())setMobileTools(false);});
@@ -583,7 +642,7 @@ canvas.addEventListener('pointerdown',e=>{if(touchDown(e)||gesture||handleDrag||
 canvas.addEventListener('pointermove',e=>{if(touchMove(e)||!gesture||gesture.pointer!==e.pointerId)return;const p=point(e),g=gesture,dx=p.x-g.start.x,dy=p.y-g.start.y;g.maxTravel=Math.max(g.maxTravel||0,Math.hypot(dx,dy));if(tool==='select'&&g.obj){if(!g.changed&&Math.hypot(dx,dy)<2)return;if(!g.changed){snapshot();g.changed=true;}if(g.mode==='move'){g.obj.x=Math.max(-g.obj.w+25,Math.min(W-25,g.original.x+dx));g.obj.y=Math.max(-g.obj.h+25,Math.min(H-25,g.original.y+dy));}else{const minW=g.obj.type==='chart'?180:g.obj.type==='table'?80:15,minH=g.obj.type==='chart'?120:g.obj.type==='table'?40:15;g.obj.w=Math.max(minW,g.original.w+dx);g.obj.h=g.obj.type==='image'&&!e.shiftKey?g.obj.w*g.original.h/g.original.w:Math.max(minH,g.original.h+dy);if(g.obj.type==='text')fitTextHeight(g.obj);}render();}else if(tool==='eraser')erase(p);else if(g.points){g.points.push(p);pending=strokeObj(g.points);render();}else{pending=shape(g.start,p);render();}});
 function finish(e){if(touchEnd(e)||!gesture||gesture.pointer!==e.pointerId)return;if(e.type==='pointercancel'){cancelCanvasGesture();return;}const g=gesture;if(pending&&g.tapTarget&&Math.max(g.maxTravel,Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y))<7){pending=null;gesture=null;setTool('select');select(g.tapTarget);return;}if(pending&&g.points){g.points.push(point(e));pending=strokeObj(g.points);}if(pending){snapshot();state.items.push(pending);pending=null;gesture.changed=true;}if(gesture.changed)changed();gesture=null;render();if(!g.changed&&g.wasSelected&&g.obj&&tool==='select'){if(g.obj.type==='table'){const cell=tableCellAt(g.obj,point(e));if(cell)beginCellEdit(g.obj,cell.r,cell.c);}else if(e.pointerType==='touch'&&g.obj.type==='text')editText(g.obj);}}
 canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',e=>{const blocked=touchEnd(e);if(!blocked&&gesture?.pointer===e.pointerId)cancelCanvasGesture();});canvas.addEventListener('dblclick',e=>{if(tool!=='select'||cellEdit||textEdit)return;const o=getSelected();if(o?.type==='table'){const cell=tableCellAt(o,point(e));if(cell)beginCellEdit(o,cell.r,cell.c);}else editSelected();});
-function add(o){finishText();snapshot();state.items.push(o);setTool('select');select(o);changed();}
+function add(o){finishText();snapshot();cleanEmptyListsInObject(o);state.items.push(o);setTool('select');select(o);changed();}
 function base(type,w,h){return {type,id:id(),x:Math.max(30,(W-w)/2),y:Math.max(30,(H-h)/2),w,h};}
 function remove(){finishText();if(!getSelected())return;snapshot();state.items=state.items.filter(o=>o.id!==selected);selected=null;changed();}
 $('delete').onclick=remove;$('undo').onclick=undo;$('redo').onclick=redo;
@@ -698,11 +757,38 @@ $('editorForm').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(ne
 // The textarea lives directly on the board so normal mouse/touch text
 // selection, typing, clipboard and spelling controls work without a dialog.
 // Direct editing of one cell right on the board, including rotated tables.
-function rememberCellRange(){if(cellEdit){const a=$('tableCellInput');cellEdit.range=[a.selectionStart,a.selectionEnd];}}
+function rememberCellRange(){if(cellEdit){const a=$('tableCellInput');cellEdit.range=[a.selectionStart,a.selectionEnd];pendingListAtSelection(cellEdit,a);refreshListButtons();}}
 function cellSnapshot(){if(cellEdit&&!cellEdit.hasSnapshot){snapshot();cellEdit.hasSnapshot=true;}}
+// Keep the native textarea for editing/selection, with a noninteractive
+// color mirror using the exact same box metrics and wrapping.
+function hideColorMirror(area){
+  const mirror=$(area.id+'ColorMirror');if(mirror)mirror.hidden=true;
+  area.classList.remove('has-text-colors');
+}
+function syncColorMirror(area,value,ranges,base,typingColor){
+  area.style.caretColor=typingColor||base;
+  const colors=effectiveTextColors(value,ranges,base);
+  if(!colors.length){hideColorMirror(area);return;}
+  let mirror=$(area.id+'ColorMirror');
+  if(!mirror){
+    mirror=document.createElement('div');mirror.id=area.id+'ColorMirror';mirror.className='inline-text color-mirror';mirror.setAttribute('aria-hidden','true');
+    area.before(mirror);
+  }
+  mirror.style.cssText=area.style.cssText;mirror.style.color=base;
+  const decoration=area.style.textDecoration;mirror.style.textDecoration='none';
+  const fragment=document.createDocumentFragment();
+  for(const run of colorRuns(value,0,colors,base)){
+    const span=document.createElement('span');span.style.color=run.color;span.style.textDecoration=decoration;span.textContent=run.text;fragment.append(span);
+  }
+  // A trailing newline needs the same final empty visual line as a textarea.
+  if(value.endsWith('\n'))fragment.append(document.createTextNode('\u200b'));
+  mirror.replaceChildren(fragment);mirror.hidden=false;
+  area.classList.add('has-text-colors');mirror.scrollTop=area.scrollTop;mirror.scrollLeft=area.scrollLeft;
+}
 function syncCellEditor(){
   if(!cellEdit)return;const {item:o,r,c}=cellEdit,a=cellLayout(ctx,o,r,c),area=$('tableCellInput'),s=canvas.getBoundingClientRect().width/W,p=localToWorld(o,a.x,a.y),f=touchControls()?Math.max(1,16/Math.max(1,a.size)):1;
   Object.assign(area.style,{left:p.x*s+'px',top:p.y*s+'px',width:(a.w*f)+'px',height:(a.h*f)+'px',transform:'scale('+(s/f)+') rotate('+angleOf(o)+'deg)',fontFamily:a.font,fontSize:(a.size*f)+'px',fontWeight:a.bold?'bold':'normal',fontStyle:a.italic?'italic':'normal',lineHeight:(a.lh*f)+'px',textAlign:a.align,color:a.color,caretColor:a.color,paddingTop:(a.ty*f)+'px',paddingLeft:(7*f)+'px',paddingRight:(7*f)+'px',paddingBottom:(3*f)+'px',textDecoration:[a.underline?'underline':'',a.strike?'line-through':''].filter(Boolean).join(' ')||'none'});
+  syncColorMirror(area,a.value,a.textColors,a.color,cellEdit.typingColor);
 }
 function ensureReadableEdit(fontSize,x,y){
   if(!compactScreen()||!Number.isFinite(fontSize)||fontSize<=0)return;
@@ -716,15 +802,15 @@ function beginCellEdit(o,r,c){
   select(o);const area=$('tableCellInput');cellEdit={item:o,r,c,hasSnapshot:false,range:[0,0]};lastTableCell={id:o.id,r,c};
   area.hidden=false;area.value=o.rows[r][c]??'';const a=cellAppearance(o,r,c);for(const k of ['color','font','size','bold','italic','underline','strike','align'])style[k]=a[k];refreshStyle();
   const layoutCell=cellLayout(ctx,o,r,c),focusPoint=localToWorld(o,layoutCell.x+layoutCell.w/2,layoutCell.y+layoutCell.h/2);ensureReadableEdit(layoutCell.size,focusPoint.x,focusPoint.y);
-  syncCellEditor();render();updateButtons();$('hint').textContent='Type in the cell. Tab moves to the next cell; Enter moves down. Shift+Enter adds a line.';
+  syncCellEditor();render();updateButtons();$('hint').textContent='Type in the cell. Tab moves to the next cell; Enter moves down or continues a list. Shift+Enter adds a line.';
   area.focus({preventScroll:true});area.setSelectionRange(area.value.length,area.value.length);rememberCellRange();if(compactScreen())area.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
-function finishCellEdit(){if(!cellEdit)return;cellEdit=null;$('tableCellInput').hidden=true;$('hint').textContent=hints[tool]||hints.select;changed();}
-function updateCellInput(){if(!cellEdit)return;const {item:o,r,c}=cellEdit,area=$('tableCellInput'),old=o.rows[r][c]??'',value=area.value;if(old!==value){cellSnapshot();const marks=remapMarks(getCellStyle(o,r,c).marks,old,value);o.rows[r][c]=value;setCellStyle(o,r,c,{marks});}syncCellEditor();changed();rememberCellRange();}
+function finishCellEdit(){if(!cellEdit)return;cellEdit=null;$('tableCellInput').hidden=true;hideColorMirror($('tableCellInput'));$('hint').textContent=hints[tool]||hints.select;changed();}
+function updateCellInput(){if(!cellEdit)return;const {item:o,r,c}=cellEdit,area=$('tableCellInput'),old=o.rows[r][c]??'',value=area.value;if(old!==value){cellSnapshot();const result=normalizeListDeletion(old,value,getCellStyle(o,r,c).marks,area,getCellStyle(o,r,c).textColors,cellEdit.typingColor,cellEdit.beforeChange,cellEdit);cellEdit.beforeChange=null;o.rows[r][c]=result.value;setCellStyle(o,r,c,{marks:result.marks,textColors:result.textColors});}syncCellEditor();changed();rememberCellRange();}
 function pasteCellsAt(o,r,c,rows){
   const d=tableDims(o),nr=Math.min(30,Math.max(d.nr,r+rows.length)),nc=Math.min(20,Math.max(d.nc,c+Math.max(...rows.map(a=>a.length))));
   if(nr!==d.nr||nc!==d.nc){expandTable(o,nr,nc);fitTableGeometry(o);}
-  rows.forEach((row,i)=>row.forEach((v,k)=>{if(r+i<nr&&c+k<nc){o.rows[r+i][c+k]=String(v);setCellStyle(o,r+i,c+k,{marks:[]});}}));
+  rows.forEach((row,i)=>row.forEach((v,k)=>{if(r+i<nr&&c+k<nc){o.rows[r+i][c+k]=cleanListValue(String(v)).value;setCellStyle(o,r+i,c+k,{marks:[],textColors:[]});}}));
 }
 function highlightCellWords(color){
   if(!cellEdit)return;const {item:o,r,c}=cellEdit,area=$('tableCellInput'),value=o.rows[r][c]??'';let a=area.selectionStart,b=area.selectionEnd;if(document.activeElement!==area&&cellEdit.range)[a,b]=cellEdit.range;if(a===b){a=0;b=value.length;}
@@ -735,12 +821,253 @@ for(const event of ['select','keyup','pointerup'])$('tableCellInput').addEventLi
 $('tableCellInput').addEventListener('keydown',e=>{
   if(!cellEdit)return;
   if(e.key==='Escape'||e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();finishCellEdit();canvas.focus({preventScroll:true});return;}
+  if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&continueList(e.currentTarget)){e.preventDefault();e.stopPropagation();return;}
   if(e.key==='Tab'||e.key==='Enter'&&!e.shiftKey){e.preventDefault();e.stopPropagation();const {item:o,r,c}=cellEdit,d=tableDims(o);let nr=r,nc=c;
     if(e.key==='Tab'){const k=r*d.nc+c+(e.shiftKey?-1:1);nr=Math.floor(clamp(k,0,d.nr*d.nc-1)/d.nc);nc=clamp(k,0,d.nr*d.nc-1)%d.nc;}else nr=Math.min(d.nr-1,r+1);
     beginCellEdit(o,nr,nc);
   }
 });
 $('tableCellInput').addEventListener('paste',e=>{if(!cellEdit)return;const raw=e.clipboardData?.getData('text/plain')||'';if(!raw.includes('\t'))return;e.preventDefault();const {item:o,r,c}=cellEdit;cellSnapshot();pasteCellsAt(o,r,c,raw.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(line=>line.split('\t')));$('tableCellInput').value=o.rows[r][c];syncCellEditor();changed();});
+// List markers are stored as editable characters, not independent objects.
+// They share the text color, font and formatting in the native editor, canvas,
+// clipboard, project data, and PNG/PDF export.
+function listRows(value){
+  let offset=0;
+  return String(value).split('\n').map(text=>{
+    const indent=text.match(/^[ \t]*/)[0],match=text.slice(indent.length).match(/^(?:•(?: |$)|(\d+)\. )/);
+    const marker=match?.[0]||'',kind=match?(match[1]===undefined?'bullet':'number'):'none';
+    const row={text,start:offset,indent,marker,kind,number:match?.[1]?Number(match[1]):0};
+    offset+=text.length+1;return row;
+  });
+}
+function listRowHasText(row){
+  return !!row.text.slice(row.indent.length+row.marker.length).trim();
+}
+function selectedListRows(rows,start,end){
+  const first=rows.findIndex((r,i)=>i===rows.length-1||rows[i+1].start>start);
+  const last=end===start?first:rows.findIndex((r,i)=>i===rows.length-1||rows[i+1].start>=end);
+  return [Math.max(0,first),Math.max(first,last)];
+}
+function listTarget(){
+  if(cellEdit){
+    const {item:o,r,c,range}=cellEdit,area=$('tableCellInput'),value=o.rows[r][c]??'';
+    return {o,cell:{r,c},area,value,marks:getCellStyle(o,r,c).marks,textColors:getCellStyle(o,r,c).textColors,range:document.activeElement===area?[area.selectionStart,area.selectionEnd]:range};
+  }
+  const o=getSelected();if(o?.type!=='text')return null;
+  const editing=textEdit?.item===o,area=editing?$('inlineText'):null;
+  return {o,area,value:o.text||'',marks:o.marks,textColors:o.textColors,range:editing?(document.activeElement===area?[area.selectionStart,area.selectionEnd]:textEdit.range):[0,o.text.length]};
+}
+function refreshListButtons(){
+  const target=listTarget(),rows=target?listRows(target.value):[],range=target?.range||[0,0];
+  const [first,last]=target?selectedListRows(rows,...range):[0,-1];
+  for(const [id,kind] of [['bulletList','bullet'],['numberList','number']]){
+    const button=$(id);button.disabled=!target;
+    const populated=rows.slice(first,last+1).filter(listRowHasText);
+    const pending=(cellEdit||textEdit)?.pendingList;
+    const active=!!target&&(populated.length?populated.every(r=>r.kind===kind):pending?.kind===kind&&pending.row===first&&first===last);
+    button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+  }
+}
+// Apply separate prefix edits from the bottom of the text up. This keeps
+// selection positions and existing per-word highlights attached to their words.
+function applyListEdits(result,edits){
+  let {value,marks,textColors,start,end}=result;
+  for(const edit of edits.slice().sort((a,b)=>b.start-a.start)){
+    const next=value.slice(0,edit.start)+edit.text+value.slice(edit.end);
+    const delta=edit.text.length-(edit.end-edit.start);
+    const move=p=>p<edit.start?p:p>=edit.end?p+delta:edit.start+edit.text.length;
+    const exact={start:edit.start,oldEnd:edit.end,newEnd:edit.start+edit.text.length};marks=remapMarks(marks,value,next,exact);textColors=remapMarks(textColors,value,next,exact);start=move(start);end=move(end);value=next;
+  }
+  return {value,marks,textColors,start,end};
+}
+function prefixEdit(row,marker){
+  return {start:row.start+row.indent.length,end:row.start+row.indent.length+row.marker.length,text:marker};
+}
+// Only renumber numbered runs touching the changed lines, leaving unrelated
+// existing lists and other text untouched.
+function numberedListEdits(rows,first,last){
+  const edits=[];
+  for(let i=0;i<rows.length;){
+    if(rows[i].kind!=='number'||!listRowHasText(rows[i])){i++;continue;}
+    const from=i,items=[];
+    while(i<rows.length){
+      const row=rows[i];
+      if(!listRowHasText(row)){i++;continue;}
+      if(row.kind!=='number')break;
+      items.push(i++);
+    }
+    let before=from;while(before>0&&!listRowHasText(rows[before-1]))before--;
+    if(i-1<first-1||before>last+1)continue;
+    items.forEach((k,n)=>{const marker=(n+1)+'. ';if(rows[k].marker!==marker)edits.push(prefixEdit(rows[k],marker));});
+  }
+  return edits;
+}
+// Remove the actual marker characters, rather than hiding them with styling.
+// Keep the newline/indentation and remap foreground colors and highlights.
+function removeEmptyListMarkers(result){
+  const rows=listRows(result.value),edits=rows.filter(row=>row.marker&&!listRowHasText(row)).map(row=>prefixEdit(row,''));
+  if(!edits.length)return result;
+  const changed=applyListEdits(result,edits);
+  const affected=rows.map((row,i)=>row.marker&&!listRowHasText(row)?i:-1).filter(i=>i>=0);
+  return applyListEdits(changed,numberedListEdits(listRows(changed.value),affected[0],affected.at(-1)));
+}
+function cleanListValue(value,marks,textColors){
+  return removeEmptyListMarkers({value,marks,textColors,start:0,end:0});
+}
+function cleanEmptyListsInObject(o){
+  if(o.type==='text'){
+    const r=cleanListValue(o.text,o.marks,o.textColors);
+    if(r.value!==o.text){o.text=r.value;o.marks=r.marks;o.textColors=r.textColors;}
+  }else if(o.type==='table'){
+    o.rows.forEach((row,r)=>row.forEach((value,c)=>{
+      const key=r+':'+c,st=o.cellStyles?.[key]||{},clean=cleanListValue(value,st.marks,st.textColors);
+      if(clean.value!==value){row[c]=clean.value;o.cellStyles||={};o.cellStyles[key]={...st,marks:clean.marks,textColors:clean.textColors};}
+    }));
+  }
+  return o;
+}
+function cleanEmptyListsInBoard(board){
+  board.items.forEach(cleanEmptyListsInObject);return board;
+}
+function pendingListAtSelection(editing,area){
+  if(!editing?.pendingList)return;
+  const [first,last]=selectedListRows(listRows(area.value),area.selectionStart,area.selectionEnd);
+  if(first!==last||first!==editing.pendingList.row)editing.pendingList=null;
+}
+function normalizeListDeletion(oldValue,newValue,marks,area,textColors,typingColor,before,editing){
+  const start=area.selectionStart,end=area.selectionEnd;
+  let exact;
+  if(before?.value===oldValue){
+    let a=before.start,b=before.end;
+    if(before.type?.startsWith('delete')&&a===b&&oldValue.length>newValue.length){
+      a=Math.min(a,start);b=a+oldValue.length-newValue.length;
+    }
+    const c=a+newValue.length-oldValue.length+(b-a);
+    if(c>=a&&oldValue.slice(0,a)===newValue.slice(0,a)&&oldValue.slice(b)===newValue.slice(c))exact={start:a,oldEnd:b,newEnd:c};
+  }
+  let colors=remapMarks(textColors,oldValue,newValue,exact);
+  if(typingColor){
+    let a=0;while(a<oldValue.length&&a<newValue.length&&oldValue[a]===newValue[a])a++;
+    let b=oldValue.length,c=newValue.length;while(b>a&&c>a&&oldValue[b-1]===newValue[c-1]){b--;c--;}
+    if(exact){a=exact.start;c=exact.newEnd;}
+    if(c>a)colors=setMarkRange(colors,newValue.length,a,c,typingColor);
+  }
+  let result={value:newValue,marks:remapMarks(marks,oldValue,newValue,exact),textColors:colors,start,end};
+  const oldRows=listRows(oldValue);let rows=listRows(result.value);
+  let [first,last]=selectedListRows(rows,start,end);
+  const pending=editing?.pendingList;
+  let structural=rows.length!==oldRows.length||oldRows.filter(r=>r.kind==='number').length!==rows.filter(r=>r.kind==='number').length;
+  // If backspace removed the last character of a number marker's spacing,
+  // recognize the remaining bare "1." only in an existing numbered list.
+  if(before?.type?.startsWith('delete')&&first===last&&oldRows[first]?.kind==='number'&&rows[first]?.kind==='none'&&/^[ \t]*\d+\.[ \t]*$/.test(rows[first].text)){
+    const row=rows[first];
+    result=applyListEdits(result,[{start:row.start+row.indent.length,end:row.start+row.text.length,text:''}]);
+    rows=listRows(result.value);structural=true;
+    if(editing)editing.pendingList={kind:'number',row:first};
+  }
+  if(editing&&before&&['insertLineBreak','insertParagraph'].includes(before.type)&&rows.length>oldRows.length){
+    const [oldFirst,oldLast]=selectedListRows(oldRows,before.start,before.end),oldRow=oldRows[oldFirst];
+    if(oldFirst===oldLast&&oldRow?.kind!=='none'&&oldRow&&first===oldFirst+1){
+      const row=rows[first];
+      if(row.kind==='none'&&listRowHasText(row)){
+        result=applyListEdits(result,[prefixEdit(row,oldRow.kind==='bullet'?'• ':'1. ')]);
+        rows=listRows(result.value);editing.pendingList=null;structural=true;
+      }else if(row.kind==='none')editing.pendingList={kind:oldRow.kind,row:first};
+    }
+  }
+  const empty=rows[first];
+  if(editing&&first===last&&empty?.marker&&!listRowHasText(empty))editing.pendingList={kind:empty.kind,row:first};
+  if(editing&&pending&&first===last&&first===pending.row&&rows[first]?.kind==='none'&&listRowHasText(rows[first])){
+    result=applyListEdits(result,[prefixEdit(rows[first],pending.kind==='bullet'?'• ':'1. ')]);
+    editing.pendingList=null;structural=true;
+  }else if(editing&&pending&&(first!==last||first!==pending.row))editing.pendingList=null;
+  const cleaned=removeEmptyListMarkers(result);if(cleaned.value!==result.value)structural=true;result=cleaned;
+  if(structural){
+    rows=listRows(result.value);[first,last]=selectedListRows(rows,result.start,result.end);
+    result=applyListEdits(result,numberedListEdits(rows,first,last));
+  }
+  if(result.value!==newValue){area.value=result.value;area.setSelectionRange(result.start,result.end);}
+  return result;
+}
+
+function toggleListResult(value,marks,start,end,kind,textColors){
+  const rows=listRows(value),[first,last]=selectedListRows(rows,start,end);
+  const populated=rows.slice(first,last+1).filter(listRowHasText),remove=populated.length>0&&populated.every(row=>row.kind===kind);
+  const edits=[];
+  for(let i=first;i<=last;i++){
+    const marker=remove||!listRowHasText(rows[i])?'':kind==='bullet'?'• ':'1. ';
+    if(rows[i].marker!==marker)edits.push(prefixEdit(rows[i],marker));
+  }
+  let result=applyListEdits({value,marks,textColors,start,end},edits);
+  return removeEmptyListMarkers(applyListEdits(result,numberedListEdits(listRows(result.value),first,last)));
+}
+function commitListResult(target,result){
+  const {o,cell,area}=target;if(result.value===target.value)return;
+  if(cell){
+    cellSnapshot();o.rows[cell.r][cell.c]=result.value;setCellStyle(o,cell.r,cell.c,{marks:result.marks,textColors:result.textColors});
+  }else{
+    if(textEdit?.item===o)snapshotTextEdit();else snapshot();
+    o.text=result.value;o.marks=result.marks;o.textColors=result.textColors;fitTextHeight(o);
+  }
+  if(area){
+    area.value=result.value;
+    if(cell)syncCellEditor();else syncInlineText();
+    area.focus({preventScroll:true});area.setSelectionRange(result.start,result.end);
+    if(cell)rememberCellRange();else rememberTextSelection();
+  }
+  changed();
+}
+function toggleList(kind){
+  const target=listTarget();if(!target)return;
+  const rows=listRows(target.value),[first,last]=selectedListRows(rows,...target.range),editing=cellEdit||textEdit;
+  if(editing){
+    if(first===last&&!listRowHasText(rows[first])){
+      const active=editing.pendingList?.kind===kind&&editing.pendingList.row===first;
+      editing.pendingList=active?null:{kind,row:first};
+      const result=toggleListResult(target.value,target.marks,...target.range,kind,target.textColors);
+      commitListResult(target,result);refreshListButtons();target.area?.focus({preventScroll:true});return;
+    }
+    editing.pendingList=null;
+  }
+  commitListResult(target,toggleListResult(target.value,target.marks,...target.range,kind,target.textColors));
+}
+function continueList(area){
+  const target=listTarget();if(!target||target.area!==area)return false;
+  const editing=cellEdit||textEdit;
+  const {value,marks,textColors}=target,start=area.selectionStart,end=area.selectionEnd,rows=listRows(value),[first,last]=selectedListRows(rows,start,end),row=rows[first];
+  if(first!==last)return false;
+  if(row.kind==='none'){
+    // A second Return on the empty list line exits the list without creating
+    // an orphan marker or another unwanted blank line.
+    if(editing?.pendingList?.row===first&&!listRowHasText(row)){editing.pendingList=null;refreshListButtons();return true;}
+    return false;
+  }
+  const markerEnd=row.start+row.indent.length+row.marker.length;
+  if(start<markerEnd||end>row.start+row.text.length)return false;
+  let result={value,marks,textColors,start,end};
+  if(!listRowHasText(row)){
+    result=applyListEdits(result,[prefixEdit(row,'')]);result.start=result.end=row.start+row.indent.length;
+    if(editing)editing.pendingList=null;
+  }else{
+    const suffix=value.slice(end,row.start+row.text.length),hasSuffix=!!suffix.trim(),marker=hasSuffix?(row.kind==='bullet'?'• ':(row.number+1)+'. '):'';
+    result=applyListEdits(result,[{start,end,text:'\n'+row.indent+marker}]);
+    result.end=result.start=start+1+row.indent.length+marker.length;
+    if(editing)editing.pendingList=hasSuffix?null:{kind:row.kind,row:first+1};
+  }
+  result=removeEmptyListMarkers(result);
+  result=applyListEdits(result,numberedListEdits(listRows(result.value),first,first+1));
+  // Prefix edits before the new caret may shift character offsets, but the
+  // pending mode is tied to a logical line number.
+  commitListResult(target,result);refreshListButtons();return true;
+}
+$('bulletList').onclick=()=>toggleList('bullet');
+$('numberList').onclick=()=>toggleList('number');
+// Mobile software keyboards need not emit keydown for Return.
+for(const id of ['inlineText','tableCellInput'])$(id).addEventListener('beforeinput',e=>{
+  if(!e.isComposing&&e.cancelable&&['insertLineBreak','insertParagraph'].includes(e.inputType)&&continueList(e.currentTarget)){e.preventDefault();return;}
+  const editing=cellEdit||textEdit,area=e.currentTarget;
+  if(editing)editing.beforeChange={value:area.value,start:area.selectionStart,end:area.selectionEnd,type:e.inputType};
+});
 function fitTextHeight(o){
   ctx.font=font(o);
   const height=Math.ceil(textLines(ctx,o.text,Math.max(8,o.w-12)).length*o.size*1.23+14);
@@ -757,6 +1084,7 @@ function syncInlineText(){
   const origin=localToWorld(o,0,0);
   Object.assign(area.style,{left:origin.x*scale+'px',top:origin.y*scale+'px',width:(o.w*f)+'px',height:(o.h*f)+'px',transform:'scale('+(scale/f)+') rotate('+angleOf(o)+'deg)',fontFamily:o.font,fontSize:(o.size*f)+'px',fontWeight:o.bold?'bold':'normal',fontStyle:o.italic?'italic':'normal',lineHeight:(o.size*1.23*f)+'px',padding:(4*f)+'px '+(6*f)+'px '+(8*f)+'px',color:o.color,caretColor:o.color,textAlign:o.align||'left',textDecoration:[o.underline?'underline':'',o.strike?'line-through':''].filter(Boolean).join(' ')||'none'});
   if(area.scrollHeight/f>o.h+2&&area.scrollHeight/f<=H-36){o.h=Math.ceil(area.scrollHeight/f);area.style.height=(o.h*f)+'px';if(o.y+o.h>H-15)o.y=Math.max(15,H-15-o.h);const p=localToWorld(o,0,0);area.style.left=p.x*scale+'px';area.style.top=p.y*scale+'px';}
+  syncColorMirror(area,o.text,o.textColors,o.color,textEdit.typingColor);
 }
 function editText(o){
   if(textEdit&&textEdit.item===o){$('inlineText').focus({preventScroll:true});return;}
@@ -772,14 +1100,14 @@ function editText(o){
   textEdit={item:o,fresh,hasSnapshot:fresh,range:[o.text.length,o.text.length]};
   const area=$('inlineText');area.hidden=false;area.value=o.text||'';
   fitTextHeight(o);const focusPoint=localToWorld(o,o.w/2,o.h/2);ensureReadableEdit(o.size,focusPoint.x,focusPoint.y);syncInlineText();render();updateButtons();
-  $('hint').textContent='Type directly on the board. Select words and use Highlight text, or click outside to finish.';
+  $('hint').textContent='Type on the board. Select words and choose Color to recolor only those words. Select lines for lists.';
   area.focus({preventScroll:true});area.setSelectionRange(area.value.length,area.value.length);
   // Bring the editor into view on a small screen without disturbing zoom.
   area.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
 function finishText(){
   finishCellEdit();if(!textEdit)return;
-  const editing=textEdit,o=editing.item,area=$('inlineText');textEdit=null;area.hidden=true;
+  const editing=textEdit,o=editing.item,area=$('inlineText');textEdit=null;area.hidden=true;hideColorMirror(area);
   if(!o.text.trim()){
     state.items=state.items.filter(item=>item!==o);
     if(selected===o.id)selected=null;
@@ -789,10 +1117,10 @@ function finishText(){
 function updateInlineText(){
   if(!textEdit)return;
   const o=textEdit.item,value=$('inlineText').value;
-  if(value!==o.text){snapshotTextEdit();o.marks=remapMarks(o.marks,o.text,value);o.text=value;}
+  if(value!==o.text){snapshotTextEdit();const result=normalizeListDeletion(o.text,value,o.marks,$('inlineText'),o.textColors,textEdit.typingColor,textEdit.beforeChange,textEdit);textEdit.beforeChange=null;o.marks=result.marks;o.textColors=result.textColors;o.text=result.value;}
   fitTextHeight(o);syncInlineText();changed();
 }
-function rememberTextSelection(){if(textEdit){const area=$('inlineText');textEdit.range=[area.selectionStart,area.selectionEnd];}}
+function rememberTextSelection(){if(textEdit){const area=$('inlineText');textEdit.range=[area.selectionStart,area.selectionEnd];pendingListAtSelection(textEdit,area);refreshListButtons();}}
 function highlightWords(color){
   if(cellEdit){highlightCellWords(color);return;}const o=getSelected();if(!o||o.type!=='text'||!o.text)return;
   const area=$('inlineText'),editing=textEdit?.item===o;
@@ -807,17 +1135,25 @@ $('inlineText').addEventListener('input',()=>{updateInlineText();rememberTextSel
 for(const event of ['select','keyup','pointerup'])$('inlineText').addEventListener(event,rememberTextSelection);
 document.addEventListener('selectionchange',()=>{if(document.activeElement===$('inlineText'))rememberTextSelection();if(document.activeElement===$('tableCellInput'))rememberCellRange();});
 $('inlineText').addEventListener('keydown',e=>{
-  if(e.key==='Escape'||((e.ctrlKey||e.metaKey)&&e.key==='Enter')){e.preventDefault();e.stopPropagation();finishText();canvas.focus({preventScroll:true});}
+  if(e.key==='Escape'||((e.ctrlKey||e.metaKey)&&e.key==='Enter')){e.preventDefault();e.stopPropagation();finishText();canvas.focus({preventScroll:true});return;}
+  if(e.key==='Enter'&&!e.isComposing&&continueList(e.currentTarget)){e.preventDefault();e.stopPropagation();}
 });
 // Preserve the native selection when interacting with any text toolbar
 // control. Everything outside the editor and those controls finishes typing.
 document.addEventListener('pointerdown',e=>{
   if(!textEdit&&!cellEdit)return;
   if(document.activeElement===$('tableCellInput'))rememberCellRange();if(document.activeElement===$('inlineText'))rememberTextSelection();
+  const editing=cellEdit||textEdit;
+  if(e.target===$('color')||e.target===$('applyTextColor'))editing.colorRange=editing.range.slice();
+  if(e.target===$('inlineText')||e.target===$('tableCellInput')){editing.colorRange=null;editing.typingColor=null;}
   if(e.target===$('inlineText')||e.target===$('tableCellInput')||$('selectionControls').contains(e.target)||$('formatBar').contains(e.target)||e.target===$('editSelected')||e.target===$('mobileFormat')||e.target.closest?.('#zoomOut,#zoomIn,#fit,#mobileCellNav'))return;
   finishText();
 },true);
-for(const id of ['markText','unmarkText','bold','italic','underline','strike','mobileFormat','cellPrev','cellNext'])$(id).addEventListener('pointerdown',e=>{if(textEdit||cellEdit)e.preventDefault();});
+for(const id of ['markText','unmarkText','bold','italic','underline','strike','bulletList','numberList','applyTextColor','mobileFormat','cellPrev','cellNext'])$(id).addEventListener('pointerdown',e=>{if(textEdit||cellEdit)e.preventDefault();});
+for(const id of ['inlineText','tableCellInput']){
+  const area=$(id);area.addEventListener('scroll',()=>{const mirror=$(id+'ColorMirror');if(mirror&&!mirror.hidden){mirror.scrollTop=area.scrollTop;mirror.scrollLeft=area.scrollLeft;}});
+  area.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)){const editing=cellEdit||textEdit;if(editing){editing.typingColor=null;editing.colorRange=null;}}});
+}
 $('markText').onclick=()=>highlightWords(style.highColor);
 $('unmarkText').onclick=()=>highlightWords(null);
 
@@ -883,7 +1219,7 @@ function editTable(o){
     for(let r=0;r<nr;r++){const tr=el('tr'),th=el('th'),b=plainButton(String(r+1),()=>{anchor.r=r;picked=new Set(scopeCells(draft,'row',null,anchor).map(p=>cellKey(p.r,p.c)));selectionView();});th.append(b);tr.append(th);
       for(let c=0;c<nc;c++){const td=el('td'),inp=el('textarea','cell-editor');inp.value=draft.rows[r][c]??'';inp.rows=2;inp.setAttribute('aria-label','Row '+(r+1)+' column '+(c+1));gridInputs.set(cellKey(r,c),inp);
         inp.onpointerdown=e=>{pickCell(r,c,e);if(e.shiftKey||e.ctrlKey||e.metaKey||selectionMode.value!=='single')e.preventDefault();};inp.onfocus=()=>{if(!picked.has(cellKey(r,c)))pickCell(r,c);activeInput=inp;};
-        inp.oninput=()=>{const old=draft.rows[r][c]??'';draft.rows[r][c]=inp.value;setCellStyle(draft,r,c,{marks:remapMarks(getCellStyle(draft,r,c).marks,old,inp.value)});selectionView();};
+        inp.oninput=()=>{const old=draft.rows[r][c]??'';const result=normalizeListDeletion(old,inp.value,getCellStyle(draft,r,c).marks,inp,getCellStyle(draft,r,c).textColors);draft.rows[r][c]=result.value;setCellStyle(draft,r,c,{marks:result.marks,textColors:result.textColors});selectionView();};
         inp.onpaste=e=>{const data=e.clipboardData?.getData('text/plain')||'';if(!data.includes('\t'))return;e.preventDefault();pasteCellsAt(draft,r,c,data.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(v=>v.split('\t')));redrawGrid();};
         td.append(inp);tr.append(td);
       }tbody.append(tr);
@@ -902,7 +1238,7 @@ function editTable(o){
   for(let r=1;r<=5;r++)for(let c=1;c<=6;c++){const b=plainButton('',()=>{rowCount.value=String(r);colCount.value=String(c);sizeTiles();});b.dataset.r=String(r);b.dataset.c=String(c);b.setAttribute('aria-label',r+' rows by '+c+' columns');b.title=r+' × '+c;sizePicker.append(b);}
   rowCount.oninput=colCount.oninput=sizeTiles;sizeTiles();
   dims.body.append(sizePicker,sizeCaption,controlsRow(labelField('Rows',rowCount),labelField('Columns',colCount)),plainButton('Change table size',()=>{const d=tableDims(draft),r=clamp(Math.floor(Number(rowCount.value)||1),1,30),c=clamp(Math.floor(Number(colCount.value)||1),1,20);if((r<d.nr||c<d.nc)&&!confirm('Remove cells outside the new table size?'))return;restructure(Array.from({length:r},(_,i)=>i<d.nr?i:null),Array.from({length:c},(_,i)=>i<d.nc?i:null));}));
-  gridActions.append(plainButton('Row above',()=>insertRow(false)),plainButton('Row below',()=>insertRow(true)),plainButton('Column left',()=>insertCol(false)),plainButton('Column right',()=>insertCol(true)),plainButton('Delete rows',deleteRows),plainButton('Delete columns',deleteCols),plainButton('Select all',()=>{picked=new Set(allCells(draft).map(p=>cellKey(p.r,p.c)));selectionView();}),plainButton('Copy cells',()=>{const chosen=scopeCells(draft,'selected',picked,anchor),minR=Math.min(...chosen.map(p=>p.r)),maxR=Math.max(...chosen.map(p=>p.r)),minC=Math.min(...chosen.map(p=>p.c)),maxC=Math.max(...chosen.map(p=>p.c));cellClipboard=Array.from({length:maxR-minR+1},(_,r)=>Array.from({length:maxC-minC+1},(_,c)=>picked.has(cellKey(r+minR,c+minC))?{text:draft.rows[r+minR][c+minC],style:clone(getCellStyle(draft,r+minR,c+minC))}:null));try{navigator.clipboard?.writeText(cellClipboard.map(row=>row.map(cell=>cell?.text||'').join('\t')).join('\n')).catch(()=>{});}catch{}selectedLabel.textContent='Cells copied';}),plainButton('Paste cells',()=>{if(!cellClipboard)return;pasteCellsAt(draft,anchor.r,anchor.c,cellClipboard.map(row=>row.map(cell=>cell?.text??'')));cellClipboard.forEach((row,r)=>row.forEach((cell,c)=>{if(cell&&draft.rows[r+anchor.r]?.[c+anchor.c]!==undefined)setCellStyle(draft,r+anchor.r,c+anchor.c,cell.style);}));redrawGrid();}),plainButton('Clear selected cells',()=>{for(const {r,c} of scopeCells(draft,'selected',picked,anchor)){draft.rows[r][c]='';setCellStyle(draft,r,c,{marks:[]});}redrawGrid();}),count);
+  gridActions.append(plainButton('Row above',()=>insertRow(false)),plainButton('Row below',()=>insertRow(true)),plainButton('Column left',()=>insertCol(false)),plainButton('Column right',()=>insertCol(true)),plainButton('Delete rows',deleteRows),plainButton('Delete columns',deleteCols),plainButton('Select all',()=>{picked=new Set(allCells(draft).map(p=>cellKey(p.r,p.c)));selectionView();}),plainButton('Copy cells',()=>{const chosen=scopeCells(draft,'selected',picked,anchor),minR=Math.min(...chosen.map(p=>p.r)),maxR=Math.max(...chosen.map(p=>p.r)),minC=Math.min(...chosen.map(p=>p.c)),maxC=Math.max(...chosen.map(p=>p.c));cellClipboard=Array.from({length:maxR-minR+1},(_,r)=>Array.from({length:maxC-minC+1},(_,c)=>picked.has(cellKey(r+minR,c+minC))?{text:draft.rows[r+minR][c+minC],style:clone(getCellStyle(draft,r+minR,c+minC))}:null));try{navigator.clipboard?.writeText(cellClipboard.map(row=>row.map(cell=>cell?.text||'').join('\t')).join('\n')).catch(()=>{});}catch{}selectedLabel.textContent='Cells copied';}),plainButton('Paste cells',()=>{if(!cellClipboard)return;pasteCellsAt(draft,anchor.r,anchor.c,cellClipboard.map(row=>row.map(cell=>cell?.text??'')));cellClipboard.forEach((row,r)=>row.forEach((cell,c)=>{if(cell&&draft.rows[r+anchor.r]?.[c+anchor.c]!==undefined)setCellStyle(draft,r+anchor.r,c+anchor.c,cell.style);}));redrawGrid();}),plainButton('Clear selected cells',()=>{for(const {r,c} of scopeCells(draft,'selected',picked,anchor)){draft.rows[r][c]='';setCellStyle(draft,r,c,{marks:[],textColors:[]});}redrawGrid();}),count);
   const contents=designSection('Content templates',false),templateSelect=fieldSelect(tableTemplates.map(t=>[t.key,t.name]),draft.templateKey||'blank');
   contents.body.append(labelField('Optional starting layout',templateSelect),plainButton('Use template content',()=>{if(draft.rows.some(r=>r.some(v=>v.trim()))&&!confirm('Replace the current table text with this template?'))return;const t=tableTemplates.find(v=>v.key===templateSelect.value);draft.rows=clone(t.rows);draft.templateKey=t.key;draft.cellStyles={};draft.borderEdges={};draft.hasHeader=t.hasHeader;fitTableGeometry(draft);fixSelection();rowCount.value=String(draft.rows.length);colCount.value=String(draft.rows[0].length);sizeTiles();syncControls();redrawGrid();}),plainButton('Copy whole table',()=>{tableClipboard=clone(draft);updateButtons();selectedLabel.textContent='Table copied with its design';}),plainButton('Paste copied table',()=>{if(!tableClipboard)return;const old={id:draft.id,x:draft.x,y:draft.y,rotation:draft.rotation};draft={...clone(tableClipboard),...old};fixSelection();rowCount.value=String(draft.rows.length);colCount.value=String(draft.rows[0].length);sizeTiles();syncControls();redrawGrid();}));
   const looks=designSection('Table styles and colors'),gallery=el('div','table-skin-gallery'),controls={};looks.body.append(gallery);
@@ -913,7 +1249,20 @@ function editTable(o){
   function syncControls(){for(const [k,input] of Object.entries(controls)){if(input.type==='checkbox')input.checked=!!draft[k];else input.value=String(draft[k]);}highlightTemplate(gallery,draft.skin||'');}
   const typography=designSection('Cell text formatting'),typScope=fieldSelect(SCOPE_OPTIONS,'all'),fontSelect=fieldSelect(CELL_FONTS.map(f=>[f,f]),draft.font),fontSize=fieldInput('number',draft.size),textColor=fieldInput('color',draft.color),align=fieldSelect([['left','Left'],['center','Center'],['right','Right']],draft.align),valign=fieldSelect([['top','Top'],['middle','Middle'],['bottom','Bottom']],draft.valign||'middle');
   fontSize.min=6;fontSize.max=80;
-  function formatCells(prop,value){const cells=scopeCells(draft,typScope.value,picked,anchor);if(typScope.value==='all'){draft[prop]=value;for(const {r,c} of cells)setCellStyle(draft,r,c,{[prop]:['color','bold','italic','underline','strike'].includes(prop)?value:undefined});}else for(const {r,c} of cells)setCellStyle(draft,r,c,{[prop]:value});adjustGridStyle();}
+  function formatCells(prop,value){
+    const cells=scopeCells(draft,typScope.value,picked,anchor);
+    if(prop==='color'&&activeInput&&activeInput.selectionEnd>activeInput.selectionStart){
+      const selectedCell=cells.find(({r,c})=>gridInputs.get(cellKey(r,c))===activeInput);
+      if(selectedCell){
+        const {r,c}=selectedCell,current=cellAppearance(draft,r,c);
+        setCellStyle(draft,r,c,{textColors:setMarkRange(current.textColors,draft.rows[r][c].length,activeInput.selectionStart,activeInput.selectionEnd,value===current.color?null:value)});
+        selectionView();return;
+      }
+    }
+    if(typScope.value==='all'){draft[prop]=value;for(const {r,c} of cells)setCellStyle(draft,r,c,{[prop]:['color','bold','italic','underline','strike'].includes(prop)?value:undefined,...(prop==='color'?{textColors:[]}: {})});}
+    else for(const {r,c} of cells)setCellStyle(draft,r,c,{[prop]:value,...(prop==='color'?{textColors:[]}: {})});
+    adjustGridStyle();
+  }
   typography.body.append(labelField('Apply text formatting to',typScope),controlsRow(labelField('Font',fontSelect),labelField('Size',fontSize),labelField('Text color',textColor)),controlsRow(labelField('Horizontal alignment',align),labelField('Vertical alignment',valign)));
   fontSelect.onchange=()=>formatCells('font',fontSelect.value);fontSize.onchange=()=>formatCells('size',clamp(Number(fontSize.value)||22,6,80));textColor.oninput=()=>formatCells('color',textColor.value);align.onchange=()=>formatCells('align',align.value);valign.onchange=()=>formatCells('valign',valign.value);
   // Explicit Apply allows using the already-selected value on a different cell/range.

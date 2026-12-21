@@ -127,3 +127,17 @@ KEYBOARD
 Ctrl/Cmd+C copy selected object, Ctrl/Cmd+V paste copied object,
 Ctrl/Cmd+Z undo, Ctrl/Cmd+Y redo, Ctrl/Cmd+D duplicate,
 Delete removes a selected object, arrow keys move it, Shift+arrow moves farther.
+
+BULLET AND NUMBER LISTS
+- Select a text box, or select lines while editing, then use Bullet list or Number list in the Format toolbar. The same button toggles the list off; the other switches its type.
+- Enter continues the list; Enter on an empty item exits it. In table cells, Tab and the cell navigation buttons still switch cells.
+- The markers use the text color and font, and are included in copies, saved projects, PNG and PDF exports. On a phone, tap Format to show the buttons.
+
+SELECTED TEXT COLOR
+- Double-click a text box or table cell, select the exact words, and use Color in Format. Use Apply color to reuse the same chosen color. Only the selected characters change.
+- When typing with no selection, choosing a color sets the color of newly typed characters. Select an entire text box without editing to recolor the full box. List markers follow the first visible character of their own item.
+- Mixed colors are retained in project saves, board item copies, sync, and exports.
+
+EMPTY LIST LINES
+- Blank lines stay blank, even when list formatting is applied to several lines. Enter starts a blank line, and a marker appears automatically when text is typed. Press Enter again on a blank list line to exit the list.
+- Deleting the last word removes its marker. Numbered items skip blank lines. Saved boards with older empty markers are cleaned when loaded.
