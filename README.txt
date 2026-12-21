@@ -16,8 +16,8 @@ TOOLS
 - Click Text to start typing directly on the board. Select letters or words
   normally with your mouse or touch controls, and type to replace them.
   There is no text popup. Click outside, Done typing, Esc, or Ctrl+Enter to finish.
-- Choose a Highlight color, select words, and press Highlight text to keep
-  the colored background behind those words. Clear highlight removes it.
+- Select words and choose a color in Highlight to immediately color their
+  background. Clear highlight inside the Highlight picker removes it.
   If no words are selected, the entire text box is highlighted/cleared.
   Move or resize the finished box with Select. Text highlighting stays with it
   when saved, exported, resized or edited. Font, size, color, bold, italic,
@@ -134,10 +134,14 @@ BULLET AND NUMBER LISTS
 - The markers use the text color and font, and are included in copies, saved projects, PNG and PDF exports. On a phone, tap Format to show the buttons.
 
 SELECTED TEXT COLOR
-- Double-click a text box or table cell, select the exact words, and use Color in Format. Use Apply color to reuse the same chosen color. Only the selected characters change.
+- Double-click a text box or table cell, select the exact words, and use Color in Format. Choose the current color swatch to reuse the same color. Only the selected characters change.
 - When typing with no selection, choosing a color sets the color of newly typed characters. Select an entire text box without editing to recolor the full box. List markers follow the first visible character of their own item.
 - Mixed colors are retained in project saves, board item copies, sync, and exports.
 
 EMPTY LIST LINES
 - Blank lines stay blank, even when list formatting is applied to several lines. Enter starts a blank line, and a marker appears automatically when text is typed. Press Enter again on a blank list line to exit the list.
 - Deleting the last word removes its marker. Numbered items skip blank lines. Saved boards with older empty markers are cleaned when loaded.
+
+LIVE TEXT COLOR PREVIEW
+- Select words in a text box or table cell to see their current color and highlight in the Format toolbar.
+- Adjust the Color or Highlight picker to preview the chosen color on those words. Choose a swatch or custom color in Color or Highlight to apply it immediately; no separate Apply button is required. Hovering a swatch previews it, and opening the Highlight picker gives you a Clear highlight option. Close the picker or press Escape to discard an unchosen preview.

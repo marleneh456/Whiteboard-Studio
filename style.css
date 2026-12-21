@@ -24,9 +24,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .inline-text[hidden]{display:none!important}
 .inline-text::placeholder{color:#64788b;opacity:.9}
 .inline-text::selection{background:#5f9bea99;color:inherit}
-#markText{white-space:nowrap;color:#234756}
-#markText:not(:disabled){background:#fff9da;border-color:#eed79c}
-#unmarkText{white-space:nowrap}
 .canvas-wrap{overflow:hidden}
 
 /* Every selected object has independent on-board controls. Their hit areas
@@ -252,3 +249,28 @@ button,select,input[type=color]{touch-action:manipulation}
 .inline-text.color-mirror{z-index:2;outline:none!important;pointer-events:none;user-select:none;-webkit-user-select:none;overflow:hidden;background:transparent}
 .inline-text.has-text-colors{color:transparent!important;-webkit-text-fill-color:transparent!important;text-decoration:none!important}
 .inline-text.has-text-colors::selection{color:transparent!important;-webkit-text-fill-color:transparent!important;background:#5f9bea88}
+
+/* Selected words show their real formatting and temporary palette changes. */
+.selected-text-preview{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:8px;flex:1 1 100%;width:100%;min-width:0;padding:6px 8px;border:1px solid #d7e1ed;border-radius:7px;background:#f8fafc}
+.selected-text-preview[hidden]{display:none!important}
+.preview-caption{font-size:12px;font-weight:600;color:#53657b;white-space:nowrap}
+.selected-text-sample{min-width:0;height:42px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;padding:4px 6px;background:#fff;border:1px solid #dce4ee;border-radius:4px;font-size:14px}
+.inline-text.format-previewing::selection{background:transparent!important;color:transparent!important;-webkit-text-fill-color:transparent!important}
+.color-mirror .previewed-text{box-shadow:inset 0 -1px #347ee3}
+@media(max-width:760px){.selected-text-preview{grid-template-columns:75px minmax(0,1fr);gap:5px;padding:5px}.preview-caption{white-space:normal}.selected-text-sample{font-size:14px;height:44px}}
+
+
+/* Compact color and highlight controls: pick a swatch or a custom color. */
+.compact-color-control{position:relative;flex-shrink:0;min-width:0}
+.color-menu-button{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.color-menu-button[aria-expanded=true]{border-color:#598ada;background:#edf4ff}
+.color-well{display:block;width:21px;height:21px;flex:none;border:1px solid #9aa8bb;border-radius:4px}
+.color-popup{position:absolute;z-index:100;top:calc(100% + 5px);left:0;width:214px;max-width:calc(100vw - 16px);background:white;border:1px solid #cbd5e1;box-shadow:0 6px 20px #24334c26;border-radius:9px;padding:9px;display:grid;gap:9px}
+.color-popup[hidden]{display:none!important}
+.color-palette-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.color-palette-grid .palette-swatch{padding:0;min-width:0;width:100%;height:32px;min-height:32px;aspect-ratio:1;border:1px solid #aeb9ca;border-radius:5px;cursor:pointer}
+.color-palette-grid .current-swatch{outline:2px solid #347ee3;outline-offset:1px}
+.color-palette-grid .palette-swatch:focus-visible{outline:2px solid #347ee3;outline-offset:1px}
+.color-popup label{justify-content:space-between;font-size:13px}
+#clearTextHighlight{font-size:12px;width:100%;text-align:center}
+@media(max-width:760px){.color-popup{width:238px}.color-palette-grid .palette-swatch{height:39px;min-height:39px}.color-well{width:22px;height:22px}}
