@@ -145,3 +145,10 @@ EMPTY LIST LINES
 LIVE TEXT COLOR PREVIEW
 - Select words in a text box or table cell to see their current color and highlight in the Format toolbar.
 - Adjust the Color or Highlight picker to preview the chosen color on those words. Choose a swatch or custom color in Color or Highlight to apply it immediately; no separate Apply button is required. Hovering a swatch previews it, and opening the Highlight picker gives you a Clear highlight option. Close the picker or press Escape to discard an unchosen preview.
+
+CONTINUOUS DRAWING AND ANNOTATION
+- Pen, highlighter and shape tools stay active while drawing, even when you
+  tap or draw over an existing item. Short strokes and dots are preserved.
+- Press Done to return to normal board editing, then click or tap an item
+  to select, move, resize or edit it. The layer picker is available in
+  normal board editing. Eraser and fill bucket retain their usual actions.
