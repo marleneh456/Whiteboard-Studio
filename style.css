@@ -274,3 +274,83 @@ button,select,input[type=color]{touch-action:manipulation}
 .color-popup label{justify-content:space-between;font-size:13px}
 #clearTextHighlight{font-size:12px;width:100%;text-align:center}
 @media(max-width:760px){.color-popup{width:238px}.color-palette-grid .palette-swatch{height:39px;min-height:39px}.color-well{width:22px;height:22px}}
+
+/* Keep table/chart actions inside the visible dialog, at every screen size.
+   A definite dialog height gives the form one shared height budget. The
+   middle grid row absorbs all scrolling; the header and footer never shrink. */
+#editor.full-designer {
+  --designer-height: min(94dvh, calc(var(--visible-height, 100dvh) - 12px));
+  height: var(--designer-height);
+  max-height: var(--designer-height);
+  overflow: hidden;
+}
+#editor.full-designer #editorForm {
+  box-sizing: border-box;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+#editor.full-designer #editorFields {
+  min-height: 0;
+  max-height: none;
+  min-width: 0;
+  overflow: auto;
+}
+#editor.full-designer .dialog-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #d7dfe9;
+  background: #fff;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  #editor.full-designer {
+    --designer-height: calc(var(--visible-height, 100dvh) - 12px);
+  }
+  #editor.full-designer .dialog-actions {
+    margin-top: 8px;
+    padding-top: 7px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+@media (max-height: 420px) {
+  #editor.full-designer #editorForm {
+    padding: 8px 12px;
+  }
+  #editor.full-designer .dialog-heading {
+    margin-bottom: 6px;
+  }
+  #editor.full-designer .dialog-actions {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+}
+
+/* Stable inline table editing: the board's outer scroller handles navigation;
+   the canvas wrapper must clip without becoming a second scroll container. */
+@supports (overflow: clip) {
+  #canvasWrap { overflow: clip; }
+}
+html { scrollbar-gutter: stable; }
+#boardScroll { flex-shrink: 0; overflow-anchor: none; }
+#canvasWrap { overflow-anchor: none; }
+#tableCellInput { overscroll-behavior: contain; }
+.boardbar #hint { min-width: 0; flex: 1 1 auto; }
+@media (max-width: 760px) {
+  .boardbar #hint { flex: 1 1 100%; }
+}
+
+/* Put the existing-table editor beside the selected item, above the board. */
+#layerToolbar #tableDesign {
+  flex: 0 0 auto;
+  font-weight: 700;
+  min-height: 36px;
+  white-space: nowrap;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  #layerToolbar #tableDesign { min-height: 44px; }
+}
